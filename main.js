@@ -685,14 +685,8 @@ function appendChatMessage(msg) {
     msgDiv.appendChild(header);
 
     const text = msg.message || '';
-    const isImage = /^https?:\/\/.+\.(jpeg|jpg|gif|png|webp)(\?.*)?$/i.test(text.trim());
-    if (isImage) {
-        const img = document.createElement('img');
-        img.src = text.trim();
-        img.style.maxWidth = '100%';
-        img.style.borderRadius = '10px';
-        img.style.marginTop = '5px';
-        msgDiv.appendChild(img);
+    if (window.EpigaeaImages) {
+        window.EpigaeaImages.renderMessageContent(text, msgDiv);
     } else {
         const body = document.createElement('div');
         body.className = 'chat-msg-body';
@@ -715,17 +709,28 @@ function renderChatHistory(messages) {
 function sendChatMessage() {
     const chatInput = document.getElementById('chat-input');
     const text = chatInput.value.trim();
-    if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const staged = window.EpigaeaImages ? window.EpigaeaImages.getStagedImage() : null;
+    if ((!text && !staged) || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (!appState.activeChannelId) {
         showToast('Select a text channel first', true);
         return;
     }
-    socket.send(JSON.stringify({
-        type: 'chat',
-        channelId: appState.activeChannelId,
-        message: text
-    }));
-    chatInput.value = '';
+    if (staged) {
+        socket.send(JSON.stringify({
+            type: 'chat',
+            channelId: appState.activeChannelId,
+            message: staged.dataUrl
+        }));
+        window.EpigaeaImages.clearStagedImage();
+    }
+    if (text) {
+        socket.send(JSON.stringify({
+            type: 'chat',
+            channelId: appState.activeChannelId,
+            message: text
+        }));
+        chatInput.value = '';
+    }
 }
 
 function establishWebSocket(token) {
@@ -932,3 +937,6 @@ document.getElementById('toggle-video-view').addEventListener('click', () => {
 });
 
 EpigaeaVoice.initSettingsUi(() => peerConnections);
+if (window.EpigaeaImages) {
+    window.EpigaeaImages.init({ notify: showToast });
+}
