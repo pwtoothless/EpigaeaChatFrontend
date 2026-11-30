@@ -25,6 +25,7 @@
       "register.js",
       "config.js",
       "voice-controls.js",
+      "image-support.js",
       "style.css",
       "electron-main.js",
       "assets/**/*"
