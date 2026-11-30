@@ -453,7 +453,40 @@ window.EpigaeaImages = (function () {
         }
     }
 
-    function renderMessageContent(text, msgDiv, apiBase = '') {
+    function appendTextWithMentions(bodyEl, text, currentUsername, msgDiv) {
+        const mentionRegex = /@([a-zA-Z0-9_.-]+)/g;
+        let lastIndex = 0;
+        let match;
+        let selfMentioned = false;
+
+        while ((match = mentionRegex.exec(text)) !== null) {
+            if (match.index > lastIndex) {
+                bodyEl.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            }
+            const handle = match[1];
+            const isSelf = (currentUsername && handle.toLowerCase() === currentUsername.toLowerCase())
+                || handle.toLowerCase() === 'everyone'
+                || handle.toLowerCase() === 'here';
+            if (isSelf) selfMentioned = true;
+
+            const span = document.createElement('span');
+            span.className = isSelf ? 'mention mention-self' : 'mention';
+            span.textContent = match[0];
+            bodyEl.appendChild(span);
+
+            lastIndex = match.index + match[0].length;
+        }
+
+        if (lastIndex < text.length) {
+            bodyEl.appendChild(document.createTextNode(text.slice(lastIndex)));
+        }
+
+        if (selfMentioned && msgDiv) {
+            msgDiv.classList.add('mention-highlight');
+        }
+    }
+
+    function renderMessageContent(text, msgDiv, apiBase = '', currentUsername = '') {
         const trimmed = (text || '').trim();
 
         // 1. Safe embedded data:image/... URI (uploaded / pasted / dropped)
@@ -516,10 +549,10 @@ window.EpigaeaImages = (function () {
             return;
         }
 
-        // 3. Plain text message
+        // 3. Plain text message (with @mention highlighting)
         const body = document.createElement('div');
         body.className = 'chat-msg-body';
-        body.textContent = text;
+        appendTextWithMentions(body, text, currentUsername, msgDiv);
         msgDiv.appendChild(body);
     }
 

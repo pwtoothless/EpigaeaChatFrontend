@@ -26,6 +26,7 @@
       "config.js",
       "voice-controls.js",
       "image-support.js",
+      "notifications.js",
       "style.css",
       "electron-main.js",
       "assets/**/*"

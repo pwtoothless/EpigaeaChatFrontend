@@ -920,3 +920,113 @@ button:hover { background-color: #0056b3; }
 .image-lightbox-close:hover {
     background: rgba(255, 255, 255, 0.35);
 }
+
+/* Notifications, @mentions, and VC Invites */
+.chat-header-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.notify-toggle-btn {
+    background: rgba(25, 135, 84, 0.85);
+    color: #fff;
+}
+
+.notify-toggle-btn.muted {
+    background: rgba(108, 117, 125, 0.85);
+}
+
+.member-vc-invite-btn {
+    margin-left: auto;
+    padding: 2px 7px;
+    font-size: 0.72rem;
+    border-radius: 6px;
+    background: rgba(0, 123, 255, 0.82);
+    color: #fff;
+    width: auto;
+}
+
+.member-vc-invite-btn:hover {
+    background: #0056b3;
+}
+
+.mention {
+    background: rgba(0, 123, 255, 0.16);
+    color: #0056b3;
+    font-weight: 600;
+    padding: 0 4px;
+    border-radius: 4px;
+}
+
+.mention.mention-self {
+    background: rgba(255, 193, 7, 0.35);
+    color: #7c2d12;
+}
+
+.chat-message.mention-highlight {
+    background: rgba(255, 243, 205, 0.78);
+    border-left: 3px solid #f59e0b;
+}
+
+.mention-autocomplete {
+    display: flex;
+    flex-direction: column;
+    max-height: 160px;
+    overflow-y: auto;
+    background: rgba(255, 255, 255, 0.94);
+    border-top: 1px solid rgba(0, 0, 0, 0.1);
+    padding: 4px 12px;
+    gap: 2px;
+}
+
+.mention-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    color: #1e293b;
+    background: transparent;
+    text-align: left;
+    width: 100%;
+}
+
+.mention-option:hover,
+.mention-option.active {
+    background: rgba(0, 123, 255, 0.14);
+}
+
+.vc-invite-card {
+    text-align: center;
+    border: 2px solid rgba(25, 135, 84, 0.45);
+}
+
+.vc-invite-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #198754;
+    background: rgba(25, 135, 84, 0.12);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+}
+
+.vc-invite-sub {
+    margin: 4px 0 0;
+    font-size: 0.86rem;
+    color: #475569;
+}
+
+.vc-invite-accept-btn {
+    background: #198754;
+}
+
+.vc-invite-accept-btn:hover {
+    background: #146c43;
+}
