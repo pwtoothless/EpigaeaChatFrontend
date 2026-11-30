@@ -45,6 +45,32 @@ function closeModals() {
     document.getElementById('create-channel-modal').style.display = 'none';
 }
 
+function openMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    const backdrop = document.getElementById('mobile-drawer-backdrop');
+    if (drawer) drawer.classList.add('open');
+    if (backdrop) backdrop.classList.add('open');
+}
+
+function closeMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    const backdrop = document.getElementById('mobile-drawer-backdrop');
+    if (drawer) drawer.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('open');
+}
+
+function toggleMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    if (drawer && drawer.classList.contains('open')) {
+        closeMobileDrawer();
+    } else {
+        openMobileDrawer();
+    }
+}
+
+document.getElementById('mobile-menu-btn')?.addEventListener('click', toggleMobileDrawer);
+document.getElementById('mobile-drawer-backdrop')?.addEventListener('click', closeMobileDrawer);
+
 function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;
@@ -55,6 +81,7 @@ function escapeHtml(str) {
 
 document.getElementById('login-form').addEventListener('submit', async function (event) {
     event.preventDefault();
+    if (window.EpigaeaPWA && window.EpigaeaPWA.isBlocked()) return;
     const username = document.getElementById('username').value.trim();
     const password = document.getElementById('password').value;
     const errorEl = document.getElementById('login-error');
@@ -547,6 +574,7 @@ function renderSidebar() {
             appState.activeChannelId = ch.id;
             renderSidebar();
             updateChannelHeader();
+            closeMobileDrawer();
             socket.send(JSON.stringify({ type: 'select-channel', channelId: ch.id }));
         });
         li.appendChild(label);

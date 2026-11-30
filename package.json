@@ -24,6 +24,7 @@
       "main.js",
       "register.js",
       "config.js",
+      "pwa.js",
       "voice-controls.js",
       "image-support.js",
       "notifications.js",

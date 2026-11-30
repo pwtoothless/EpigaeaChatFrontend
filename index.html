@@ -2,8 +2,15 @@
 <html lang="en">
 <head>
     <link rel="icon" type="image/png" href="assets/favicon.png">
+    <link rel="apple-touch-icon" href="assets/icon-192.png">
+    <link rel="manifest" href="manifest.webmanifest">
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#007bff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Epigaea">
     <title>Epigaea</title>
     <link rel="stylesheet" href="style.css">
 </head>
@@ -31,16 +38,18 @@
 
     <div class="app-wrapper" id="app-wrapper" style="display: none;">
         <div class="glass-container">
-            <!-- Far-left Discord-style Server Rail -->
-            <div class="server-rail">
-                <div id="server-list" class="server-list"></div>
-                <div class="rail-divider"></div>
-                <button type="button" id="open-create-server-btn" class="rail-btn" title="Create a New Server">+</button>
-                <button type="button" id="open-join-server-btn" class="rail-btn rail-btn-join" title="Join Server with Room Code">&#128279;</button>
-            </div>
+            <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop"></div>
+            <div class="nav-drawer" id="nav-drawer">
+                <!-- Far-left Discord-style Server Rail -->
+                <div class="server-rail">
+                    <div id="server-list" class="server-list"></div>
+                    <div class="rail-divider"></div>
+                    <button type="button" id="open-create-server-btn" class="rail-btn" title="Create a New Server">+</button>
+                    <button type="button" id="open-join-server-btn" class="rail-btn rail-btn-join" title="Join Server with Room Code">&#128279;</button>
+                </div>
 
-            <!-- Channels & Members Sidebar -->
-            <div class="sidebar">
+                <!-- Channels & Members Sidebar -->
+                <div class="sidebar">
                 <div class="server-header">
                     <div class="server-title-row">
                         <h3 id="current-server-name">Epigaea</h3>
@@ -89,12 +98,14 @@
                     </div>
                     <ul id="user-list"></ul>
                 </div>
+                </div>
             </div>
 
             <!-- Main Chat Area -->
             <div class="chat-area">
                 <div class="chat-header">
                     <div class="chat-header-title">
+                        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-label="Open servers and channels">&#9776;</button>
                         <span class="channel-hash">#</span>
                         <span id="current-channel-name">general</span>
                     </div>
@@ -292,6 +303,7 @@
 
     <div id="toast-banner" class="toast-banner" style="display: none;"></div>
     <script src="config.js"></script>
+    <script src="pwa.js"></script>
     <script src="voice-controls.js"></script>
     <script src="image-support.js"></script>
     <script src="notifications.js"></script>
