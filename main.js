@@ -686,7 +686,7 @@ function appendChatMessage(msg) {
 
     const text = msg.message || '';
     if (window.EpigaeaImages) {
-        window.EpigaeaImages.renderMessageContent(text, msgDiv);
+        window.EpigaeaImages.renderMessageContent(text, msgDiv, getApiBase());
     } else {
         const body = document.createElement('div');
         body.className = 'chat-msg-body';
@@ -706,7 +706,7 @@ function renderChatHistory(messages) {
 
 // --- WebSocket & UI Event Wiring ---
 
-function sendChatMessage() {
+async function sendChatMessage() {
     const chatInput = document.getElementById('chat-input');
     const text = chatInput.value.trim();
     const staged = window.EpigaeaImages ? window.EpigaeaImages.getStagedImage() : null;
@@ -716,12 +716,18 @@ function sendChatMessage() {
         return;
     }
     if (staged) {
-        socket.send(JSON.stringify({
-            type: 'chat',
-            channelId: appState.activeChannelId,
-            message: staged.dataUrl
-        }));
-        window.EpigaeaImages.clearStagedImage();
+        try {
+            const messageContent = await window.EpigaeaImages.uploadStagedImage(getApiBase(), appState.token);
+            socket.send(JSON.stringify({
+                type: 'chat',
+                channelId: appState.activeChannelId,
+                message: messageContent
+            }));
+            window.EpigaeaImages.clearStagedImage();
+        } catch (err) {
+            showToast(err.message || 'Image upload failed', true);
+            return;
+        }
     }
     if (text) {
         socket.send(JSON.stringify({

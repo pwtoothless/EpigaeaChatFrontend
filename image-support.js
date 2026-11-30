@@ -77,6 +77,66 @@ window.EpigaeaImages = (function () {
         return typeof text === 'string' && DATA_IMAGE_REGEX.test(text.trim());
     }
 
+    function isFirstPartyUploadPath(pathname) {
+        return typeof pathname === 'string' && /^\/api\/uploads\/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|gif|webp|avif)$/i.test(pathname);
+    }
+
+    function resolveUploadUrl(text, apiBase) {
+        if (typeof text !== 'string') return null;
+        const trimmed = text.trim();
+        if (isFirstPartyUploadPath(trimmed)) {
+            const base = (apiBase || '').replace(/\/+$/, '');
+            return base ? `${base}${trimmed}` : trimmed;
+        }
+        const parsed = parseHttpUrl(trimmed);
+        if (!parsed || !isFirstPartyUploadPath(parsed.pathname)) return null;
+        if (apiBase) {
+            try {
+                const baseOrigin = new URL(apiBase).origin;
+                if (parsed.origin === baseOrigin) return parsed.href;
+            } catch {
+                // Ignore invalid apiBase
+            }
+        } else if (typeof window !== 'undefined' && window.location && parsed.origin === window.location.origin) {
+            return parsed.href;
+        }
+        return null;
+    }
+
+    async function uploadStagedImage(apiBase, token) {
+        if (!stagedImage) return null;
+        const base = (apiBase || '').replace(/\/+$/, '');
+        const endpoint = `${base}/api/upload`;
+
+        try {
+            const resp = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token || ''}`
+                },
+                body: JSON.stringify({ dataUrl: stagedImage.dataUrl })
+            });
+
+            if (resp.status === 404 || resp.status === 405) {
+                // Older backend without /api/upload: fall back to inline data URI
+                return stagedImage.dataUrl;
+            }
+
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success || !data.url) {
+                throw new Error(data.message || `Upload failed (${resp.status})`);
+            }
+            return base ? `${base}${data.url}` : data.url;
+        } catch (err) {
+            // If network/endpoint unavailable on legacy backend, don't silently swallow auth/size errors
+            if (err && /Upload failed/.test(err.message)) {
+                throw err;
+            }
+            return stagedImage.dataUrl;
+        }
+    }
+
     function parseHttpUrl(text) {
         if (typeof text !== 'string') return null;
         const trimmed = text.trim();
@@ -393,13 +453,23 @@ window.EpigaeaImages = (function () {
         }
     }
 
-    function renderMessageContent(text, msgDiv) {
+    function renderMessageContent(text, msgDiv, apiBase = '') {
         const trimmed = (text || '').trim();
 
         // 1. Safe embedded data:image/... URI (uploaded / pasted / dropped)
         if (isDataImage(trimmed)) {
             const img = createImageElement(trimmed, false, () => {
                 img.alt = 'Failed to render image';
+            });
+            msgDiv.appendChild(img);
+            return;
+        }
+
+        // 1b. First-party uploaded image (/api/uploads/<file>)
+        const firstPartyUrl = resolveUploadUrl(trimmed, apiBase);
+        if (firstPartyUrl) {
+            const img = createImageElement(firstPartyUrl, false, () => {
+                img.alt = 'Failed to load uploaded image';
             });
             msgDiv.appendChild(img);
             return;
@@ -540,6 +610,8 @@ window.EpigaeaImages = (function () {
     return {
         init,
         renderMessageContent,
+        uploadStagedImage,
+        resolveUploadUrl,
         getStagedImage,
         clearStagedImage,
         isDataImage,
