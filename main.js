@@ -48,6 +48,32 @@ function closeModals() {
     document.getElementById('create-channel-modal').style.display = 'none';
 }
 
+function openMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    const backdrop = document.getElementById('mobile-drawer-backdrop');
+    if (drawer) drawer.classList.add('open');
+    if (backdrop) backdrop.classList.add('open');
+}
+
+function closeMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    const backdrop = document.getElementById('mobile-drawer-backdrop');
+    if (drawer) drawer.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('open');
+}
+
+function toggleMobileDrawer() {
+    const drawer = document.getElementById('nav-drawer');
+    if (drawer && drawer.classList.contains('open')) {
+        closeMobileDrawer();
+    } else {
+        openMobileDrawer();
+    }
+}
+
+document.getElementById('mobile-menu-btn')?.addEventListener('click', toggleMobileDrawer);
+document.getElementById('mobile-drawer-backdrop')?.addEventListener('click', closeMobileDrawer);
+
 function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = str;
@@ -58,6 +84,7 @@ function escapeHtml(str) {
 
 document.getElementById('login-form').addEventListener('submit', async function (event) {
     event.preventDefault();
+    if (window.EpigaeaPWA && window.EpigaeaPWA.isBlocked()) return;
     const username = document.getElementById('username').value.trim();
     const password = document.getElementById('password').value;
     const errorEl = document.getElementById('login-error');
@@ -89,6 +116,9 @@ document.getElementById('login-form').addEventListener('submit', async function 
                 setTimeout(() => {
                     appWrapper.classList.add('fade-in');
                     establishWebSocket(data.token);
+                    if (window.EpigaeaNotify) {
+                        window.EpigaeaNotify.requestPermission();
+                    }
                 }, 10);
             }, 350);
         } else {
@@ -397,6 +427,7 @@ function joinVoiceChannel(channelId) {
             if (voiceStatusBar) voiceStatusBar.style.display = 'flex';
             if (micLabel) micLabel.textContent = EpigaeaVoice.isMuted() ? 'Muted' : 'Mic Ready';
             socket.send(JSON.stringify({ type: 'join-voice', channelId }));
+            renderMembers();
         })
         .catch(() => {
             // Allow joining voice presence even without microphone in headless/test environments
@@ -405,6 +436,7 @@ function joinVoiceChannel(channelId) {
             if (voiceStatusBar) voiceStatusBar.style.display = 'flex';
             if (micLabel) micLabel.textContent = 'Listen Only (No Mic)';
             socket.send(JSON.stringify({ type: 'join-voice', channelId }));
+            renderMembers();
         });
 }
 
@@ -413,6 +445,7 @@ function leaveVoiceChannel() {
         socket.send(JSON.stringify({ type: 'leave-voice' }));
     }
     appState.activeVoiceChannelId = null;
+    renderMembers();
     document.getElementById('leave-voice-btn').style.display = 'none';
     const voiceStatusBar = document.getElementById('voice-status-bar');
     if (voiceStatusBar) voiceStatusBar.style.display = 'none';
@@ -636,6 +669,7 @@ function renderSidebar() {
             appState.activeChannelId = ch.id;
             renderSidebar();
             updateChannelHeader();
+            closeMobileDrawer();
             socket.send(JSON.stringify({ type: 'select-channel', channelId: ch.id }));
         });
         li.appendChild(label);
@@ -743,6 +777,26 @@ function renderMembers() {
             tag.textContent = 'OWNER';
             li.appendChild(tag);
         }
+
+        const isSelf = appState.user && m.username.toLowerCase() === appState.user.username.toLowerCase();
+        if (isOnline && !isSelf && appState.activeVoiceChannelId) {
+            const invBtn = document.createElement('button');
+            invBtn.type = 'button';
+            invBtn.className = 'member-vc-invite-btn';
+            invBtn.title = `Invite ${m.username} to your voice channel`;
+            invBtn.textContent = 'Invite VC';
+            invBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (!socket || socket.readyState !== WebSocket.OPEN) return;
+                socket.send(JSON.stringify({
+                    type: 'vc-invite',
+                    target: m.username,
+                    channelId: appState.activeVoiceChannelId
+                }));
+                showToast(`Invited ${m.username} to voice channel`);
+            });
+            li.appendChild(invBtn);
+        }
         userList.appendChild(li);
     });
 }
@@ -780,14 +834,9 @@ function appendChatMessage(msg) {
     msgDiv.appendChild(header);
 
     const text = msg.message || '';
-    const isImage = /^https?:\/\/.+\.(jpeg|jpg|gif|png|webp)(\?.*)?$/i.test(text.trim());
-    if (isImage) {
-        const img = document.createElement('img');
-        img.src = text.trim();
-        img.style.maxWidth = '100%';
-        img.style.borderRadius = '10px';
-        img.style.marginTop = '5px';
-        msgDiv.appendChild(img);
+    const currentUsername = appState.user ? appState.user.username : '';
+    if (window.EpigaeaImages) {
+        window.EpigaeaImages.renderMessageContent(text, msgDiv, getApiBase(), currentUsername);
     } else {
         const body = document.createElement('div');
         body.className = 'chat-msg-body';
@@ -807,20 +856,37 @@ function renderChatHistory(messages) {
 
 // --- WebSocket & UI Event Wiring ---
 
-function sendChatMessage() {
+async function sendChatMessage() {
     const chatInput = document.getElementById('chat-input');
     const text = chatInput.value.trim();
-    if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const staged = window.EpigaeaImages ? window.EpigaeaImages.getStagedImage() : null;
+    if ((!text && !staged) || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (!appState.activeChannelId) {
         showToast('Select a text channel first', true);
         return;
     }
-    socket.send(JSON.stringify({
-        type: 'chat',
-        channelId: appState.activeChannelId,
-        message: text
-    }));
-    chatInput.value = '';
+    if (staged) {
+        try {
+            const messageContent = await window.EpigaeaImages.uploadStagedImage(getApiBase(), appState.token);
+            socket.send(JSON.stringify({
+                type: 'chat',
+                channelId: appState.activeChannelId,
+                message: messageContent
+            }));
+            window.EpigaeaImages.clearStagedImage();
+        } catch (err) {
+            showToast(err.message || 'Image upload failed', true);
+            return;
+        }
+    }
+    if (text) {
+        socket.send(JSON.stringify({
+            type: 'chat',
+            channelId: appState.activeChannelId,
+            message: text
+        }));
+        chatInput.value = '';
+    }
 }
 
 function establishWebSocket(token) {
@@ -881,6 +947,21 @@ function establishWebSocket(token) {
                 if (appState.activeChannelId === data.channelId) {
                     appendChatMessage(data);
                 }
+                if (window.EpigaeaNotify) {
+                    const ch = appState.channels.find(c => c.id === data.channelId);
+                    window.EpigaeaNotify.notifyIncomingMessage({
+                        username: data.username,
+                        message: data.message,
+                        channelName: ch ? ch.name : 'general',
+                        currentUsername: appState.user ? appState.user.username : ''
+                    });
+                }
+            } else if (data.type === 'vc-invite') {
+                if (window.EpigaeaNotify) {
+                    window.EpigaeaNotify.showVcInvite(data);
+                }
+            } else if (data.type === 'vc-invite-declined') {
+                showToast(`${data.from} declined your voice invite`);
             } else if (data.type === 'users') {
                 if (appState.activeServer && data.serverId === appState.activeServer.id) {
                     appState.onlineUsers = data.list || [];
@@ -1027,3 +1108,101 @@ document.getElementById('toggle-video-view').addEventListener('click', () => {
 });
 
 EpigaeaVoice.initSettingsUi(() => peerConnections);
+if (window.EpigaeaImages) {
+    window.EpigaeaImages.init({ notify: showToast });
+}
+if (window.EpigaeaNotify) {
+    window.EpigaeaNotify.init({
+        onJoinVc: (invite) => {
+            if (invite && invite.channelId) {
+                joinVoiceChannel(invite.channelId);
+            }
+        },
+        onDeclineVc: (invite) => {
+            if (invite && socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({
+                    type: 'vc-invite-decline',
+                    to: invite.from,
+                    channelId: invite.channelId
+                }));
+            }
+        }
+    });
+}
+
+// @mention autocomplete for #chat-input
+(function initMentionAutocomplete() {
+    const input = document.getElementById('chat-input');
+    const popup = document.getElementById('mention-autocomplete');
+    if (!input || !popup) return;
+
+    function hidePopup() {
+        popup.style.display = 'none';
+        popup.innerHTML = '';
+    }
+
+    function insertMention(username) {
+        const val = input.value;
+        const pos = input.selectionStart || val.length;
+        const before = val.slice(0, pos);
+        const after = val.slice(pos);
+        const updatedBefore = before.replace(/@([a-zA-Z0-9_.-]*)$/, `@${username} `);
+        input.value = updatedBefore + after;
+        input.focus();
+        hidePopup();
+    }
+
+    input.addEventListener('input', () => {
+        const val = input.value;
+        const pos = input.selectionStart || val.length;
+        const before = val.slice(0, pos);
+        const match = before.match(/(?:^|\s)@([a-zA-Z0-9_.-]*)$/);
+        if (!match) {
+            hidePopup();
+            return;
+        }
+        const query = match[1].toLowerCase();
+        const names = (appState.members && appState.members.length > 0
+            ? appState.members.map(m => m.username)
+            : (appState.onlineUsers || []));
+        const candidates = [...new Set([...names, 'everyone', 'here'])]
+            .filter(u => u.toLowerCase().startsWith(query))
+            .slice(0, 6);
+
+        if (candidates.length === 0) {
+            hidePopup();
+            return;
+        }
+
+        popup.innerHTML = '';
+        candidates.forEach((name, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = idx === 0 ? 'mention-option active' : 'mention-option';
+            btn.textContent = `@${name}`;
+            btn.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                insertMention(name);
+            });
+            popup.appendChild(btn);
+        });
+        popup.style.display = 'flex';
+    });
+
+    input.addEventListener('keydown', (e) => {
+        if (popup.style.display === 'none') return;
+        if (e.key === 'Tab') {
+            const first = popup.querySelector('.mention-option');
+            if (first) {
+                e.preventDefault();
+                insertMention(first.textContent.slice(1));
+            }
+        } else if (e.key === 'Escape') {
+            hidePopup();
+        }
+    });
+
+    input.addEventListener('blur', () => {
+        setTimeout(hidePopup, 150);
+    });
+})();

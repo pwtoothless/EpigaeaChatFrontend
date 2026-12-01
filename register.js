@@ -4,6 +4,7 @@ function getApiBase() {
 
 document.getElementById('register-form').addEventListener('submit', async function (event) {
     event.preventDefault();
+    if (window.EpigaeaPWA && window.EpigaeaPWA.isBlocked()) return;
 
     const username = document.getElementById('username').value.trim();
     const password = document.getElementById('password').value;

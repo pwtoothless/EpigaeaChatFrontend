@@ -19,9 +19,11 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-    // Allow microphone, camera, and screen-share permissions in Electron
+    app.setAppUserModelId('us.mayflowerparadise.epigaea');
+
+    // Allow microphone, camera, screen-share, and notification permissions in Electron
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-        if (['media', 'display-capture', 'fullscreen', 'clipboard-sanitized-write'].includes(permission)) {
+        if (['media', 'display-capture', 'fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission)) {
             callback(true);
         } else {
             callback(false);
