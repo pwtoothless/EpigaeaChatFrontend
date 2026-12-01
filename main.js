@@ -1,4 +1,7 @@
 let localStream = null;
+let screenShareAudioTrack = null;
+let screenShareAudioStream = null;
+let screenAudioSenders = {};
 const peerConnections = {};
 const pendingIceCandidates = {};
 const makingOffer = {};
@@ -152,10 +155,34 @@ function getOrCreateVideoTile(videoId, labelText, isMuted = false) {
     return videoEl;
 }
 
-async function addStreamToPeers(newStream) {
+function stopScreenShareAudio() {
+    for (const [targetUser, sender] of Object.entries(screenAudioSenders)) {
+        const peer = peerConnections[targetUser];
+        if (peer && sender) {
+            try {
+                peer.removeTrack(sender);
+            } catch (_) {}
+        }
+    }
+    screenAudioSenders = {};
+
+    if (screenShareAudioTrack) {
+        try {
+            screenShareAudioTrack.stop();
+        } catch (_) {}
+        screenShareAudioTrack = null;
+    }
+    screenShareAudioStream = null;
+    window.__epigaeaScreenAudioTrackId = null;
+}
+
+async function addStreamToPeers(newStream, options = {}) {
+    const isScreenShare = Boolean(options.isScreenShare);
     document.getElementById('video-modal').style.display = 'flex';
     const videoTrack = newStream.getVideoTracks()[0];
     if (!videoTrack) return;
+
+    stopScreenShareAudio();
 
     const localLabel = appState.user ? `${appState.user.username} (You)` : 'You';
     const localVideo = getOrCreateVideoTile('local-video', localLabel, true);
@@ -169,15 +196,39 @@ async function addStreamToPeers(newStream) {
         }
         localStream.addTrack(videoTrack);
     } else {
-        localStream = newStream;
+        localStream = new MediaStream([videoTrack]);
     }
 
-    for (const peer of Object.values(peerConnections)) {
+    const screenAudioTrack = isScreenShare ? newStream.getAudioTracks()[0] : null;
+    if (screenAudioTrack) {
+        screenShareAudioTrack = screenAudioTrack;
+        screenShareAudioStream = new MediaStream([screenAudioTrack]);
+        window.__epigaeaScreenAudioTrackId = screenAudioTrack.id;
+        screenAudioTrack.addEventListener('ended', () => {
+            if (screenShareAudioTrack === screenAudioTrack) {
+                stopScreenShareAudio();
+            }
+        });
+    }
+
+    if (isScreenShare) {
+        videoTrack.addEventListener('ended', () => {
+            if (screenShareAudioTrack === screenAudioTrack) {
+                stopScreenShareAudio();
+            }
+        });
+    }
+
+    for (const [targetUser, peer] of Object.entries(peerConnections)) {
         const sender = peer.getSenders().find(s => s.track && s.track.kind === 'video');
         if (sender) {
             sender.replaceTrack(videoTrack);
         } else {
             peer.addTrack(videoTrack, localStream);
+        }
+
+        if (screenAudioTrack && screenShareAudioStream) {
+            screenAudioSenders[targetUser] = peer.addTrack(screenAudioTrack, screenShareAudioStream);
         }
     }
 }
@@ -185,19 +236,30 @@ async function addStreamToPeers(newStream) {
 async function startCamera() {
     try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        addStreamToPeers(stream);
+        addStreamToPeers(stream, { isScreenShare: false });
     } catch (err) {
         showToast('Camera access denied.', true);
     }
 }
 
 async function startScreenShare() {
+    let stream;
     try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-        addStreamToPeers(stream);
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     } catch (err) {
-        showToast('Screen sharing canceled.', true);
+        if (err && (err.name === 'NotSupportedError' || err.name === 'NotFoundError' || err.name === 'OverconstrainedError')) {
+            try {
+                stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            } catch (_) {
+                showToast('Screen sharing canceled.', true);
+                return;
+            }
+        } else {
+            showToast('Screen sharing canceled.', true);
+            return;
+        }
     }
+    addStreamToPeers(stream, { isScreenShare: true });
 }
 
 function getAudioContext() {
@@ -291,12 +353,15 @@ function cleanupPeer(targetUser) {
         peerConnections[targetUser].close();
         delete peerConnections[targetUser];
     }
+    delete screenAudioSenders[targetUser];
     delete pendingIceCandidates[targetUser];
     delete makingOffer[targetUser];
     stopAudioMonitor(targetUser);
 
     const audioEl = document.getElementById('audio-' + targetUser);
     if (audioEl) audioEl.remove();
+    const screenAudioEl = document.getElementById('audio-screen-' + targetUser);
+    if (screenAudioEl) screenAudioEl.remove();
     const videoTile = document.getElementById('tile-video-' + targetUser);
     if (videoTile) {
         videoTile.remove();
@@ -352,6 +417,7 @@ function leaveVoiceChannel() {
     const voiceStatusBar = document.getElementById('voice-status-bar');
     if (voiceStatusBar) voiceStatusBar.style.display = 'none';
     stopAudioMonitor('__local__');
+    stopScreenShareAudio();
     EpigaeaVoice.releaseMicrophone();
 
     for (const user of Object.keys(peerConnections)) {
@@ -407,6 +473,9 @@ function createPeerConnection(targetUser, isInitiator = false) {
     if (localStream) {
         localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
     }
+    if (screenShareAudioTrack && screenShareAudioTrack.readyState === 'live' && screenShareAudioStream) {
+        screenAudioSenders[targetUser] = peer.addTrack(screenShareAudioTrack, screenShareAudioStream);
+    }
 
     // Ensure audio transceiver exists even if this user joined listen-only (no mic)
     const hasAudioSender = peer.getSenders().some(s => s.track && s.track.kind === 'audio');
@@ -426,24 +495,50 @@ function createPeerConnection(targetUser, isInitiator = false) {
 
     peer.ontrack = (event) => {
         const track = event.track;
-        const incomingStream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream([track]);
+        const trackStream = new MediaStream([track]);
 
         if (track.kind === 'audio') {
-            let audioEl = document.getElementById('audio-' + targetUser);
-            if (!audioEl) {
-                audioEl = document.createElement('audio');
-                audioEl.id = 'audio-' + targetUser;
-                audioEl.autoplay = true;
-                audioEl.playsInline = true;
-                document.body.appendChild(audioEl);
+            let primaryAudioEl = document.getElementById('audio-' + targetUser);
+            const existingPrimaryTrack = primaryAudioEl && primaryAudioEl.srcObject
+                ? primaryAudioEl.srcObject.getAudioTracks()[0]
+                : null;
+            const hasDifferentLivePrimaryTrack = existingPrimaryTrack
+                && existingPrimaryTrack.readyState === 'live'
+                && existingPrimaryTrack.id !== track.id;
+
+            if (hasDifferentLivePrimaryTrack) {
+                let screenAudioEl = document.getElementById('audio-screen-' + targetUser);
+                if (!screenAudioEl) {
+                    screenAudioEl = document.createElement('audio');
+                    screenAudioEl.id = 'audio-screen-' + targetUser;
+                    screenAudioEl.autoplay = true;
+                    screenAudioEl.playsInline = true;
+                    document.body.appendChild(screenAudioEl);
+                }
+                screenAudioEl.srcObject = trackStream;
+                EpigaeaVoice.applyOutputDeviceToElement(screenAudioEl);
+                screenAudioEl.play().catch(err => console.warn('Remote screen audio play blocked:', err));
+                track.addEventListener('ended', () => {
+                    if (screenAudioEl.srcObject === trackStream) {
+                        screenAudioEl.remove();
+                    }
+                });
+            } else {
+                if (!primaryAudioEl) {
+                    primaryAudioEl = document.createElement('audio');
+                    primaryAudioEl.id = 'audio-' + targetUser;
+                    primaryAudioEl.autoplay = true;
+                    primaryAudioEl.playsInline = true;
+                    document.body.appendChild(primaryAudioEl);
+                }
+                primaryAudioEl.srcObject = trackStream;
+                EpigaeaVoice.applyOutputDeviceToElement(primaryAudioEl);
+                primaryAudioEl.play().catch(err => console.warn('Remote audio play blocked:', err));
+                startAudioActivityMonitor(targetUser, trackStream, targetUser);
             }
-            audioEl.srcObject = incomingStream;
-            EpigaeaVoice.applyOutputDeviceToElement(audioEl);
-            audioEl.play().catch(err => console.warn('Remote audio play blocked:', err));
-            startAudioActivityMonitor(targetUser, incomingStream, targetUser);
         } else if (track.kind === 'video') {
-            const videoEl = getOrCreateVideoTile('video-' + targetUser, targetUser, false);
-            videoEl.srcObject = incomingStream;
+            const videoEl = getOrCreateVideoTile('video-' + targetUser, targetUser, true);
+            videoEl.srcObject = trackStream;
         }
     };
 

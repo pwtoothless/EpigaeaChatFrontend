@@ -381,7 +381,9 @@ window.EpigaeaVoice = (function () {
             const newTrack = newStream.getAudioTracks()[0];
             if (newTrack && peerConnections) {
                 for (const peer of Object.values(peerConnections)) {
-                    const sender = peer.getSenders().find(s => s.track && s.track.kind === 'audio');
+                    const sender = peer.getSenders().find(
+                        s => s.track && s.track.kind === 'audio' && s.track.id !== window.__epigaeaScreenAudioTrackId
+                    );
                     if (sender) {
                         await sender.replaceTrack(newTrack);
                     }

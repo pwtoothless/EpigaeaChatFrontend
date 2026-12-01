@@ -31,7 +31,11 @@ app.whenReady().then(() => {
     session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
         desktopCapturer.getSources({ types: ['screen', 'window'] }).then((sources) => {
             if (sources.length > 0) {
-                callback({ video: sources[0] });
+                const response = { video: sources[0] };
+                if (request.audioRequested) {
+                    response.audio = 'loopback';
+                }
+                callback(response);
             } else {
                 callback({});
             }
