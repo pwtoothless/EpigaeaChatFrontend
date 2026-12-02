@@ -17,7 +17,16 @@ const appState = {
     activeVoiceChannelId: null,
     members: [],
     onlineUsers: [],
-    voiceChannels: {}
+    voiceChannels: {},
+    messages: [],
+    messagesById: {},
+    readReceipts: {},
+    unreadCounts: {},
+    pinnedMessages: [],
+    typingUsers: {},
+    replyTarget: null,
+    editingMessageId: null,
+    pendingProfileAvatarUrl: null
 };
 
 function getApiBase() {
@@ -43,6 +52,127 @@ function closeModals() {
     document.getElementById('create-server-modal').style.display = 'none';
     document.getElementById('join-server-modal').style.display = 'none';
     document.getElementById('create-channel-modal').style.display = 'none';
+    const editProf = document.getElementById('edit-profile-modal');
+    if (editProf) editProf.style.display = 'none';
+    const viewProf = document.getElementById('view-profile-modal');
+    if (viewProf) viewProf.style.display = 'none';
+}
+
+function resolveAssetUrl(url) {
+    if (!url || typeof url !== 'string') return null;
+    const trimmed = url.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('/api/uploads/')) {
+        const base = (getApiBase() || '').replace(/\/+$/, '');
+        return base ? `${base}${trimmed}` : trimmed;
+    }
+    return trimmed;
+}
+
+function getAvatarColor(username) {
+    let hash = 0;
+    const str = String(username || 'U');
+    for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+    }
+    const hue = Math.abs(hash) % 360;
+    return `hsl(${hue}, 62%, 44%)`;
+}
+
+function getInitials(username) {
+    const clean = String(username || '?').trim();
+    if (!clean) return '?';
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function createAvatarElement(username, avatarUrl, sizeClass = '', onClick = null) {
+    const el = document.createElement('div');
+    el.className = 'user-avatar' + (sizeClass ? ` ${sizeClass}` : '');
+    const resolved = resolveAssetUrl(avatarUrl);
+    if (resolved) {
+        const img = document.createElement('img');
+        img.src = resolved;
+        img.alt = username || 'Avatar';
+        el.appendChild(img);
+    } else {
+        el.style.background = getAvatarColor(username);
+        el.textContent = getInitials(username);
+    }
+    if (onClick) {
+        el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            onClick();
+        });
+    }
+    return el;
+}
+
+function findMemberProfile(username) {
+    if (!username) return null;
+    const lower = username.toLowerCase();
+    const m = (appState.members || []).find(item => item.username && item.username.toLowerCase() === lower);
+    if (m) return m;
+    if (appState.user && appState.user.username.toLowerCase() === lower) {
+        return {
+            userId: appState.user.id,
+            username: appState.user.username,
+            role: appState.activeServer ? appState.activeServer.role : 'MEMBER',
+            isGlobalAdmin: appState.user.isGlobalAdmin,
+            avatarUrl: appState.user.avatarUrl || null,
+            bio: appState.user.bio || ''
+        };
+    }
+    return { username, role: 'MEMBER', isGlobalAdmin: false, avatarUrl: null, bio: '' };
+}
+
+function openViewProfile(username) {
+    const profile = findMemberProfile(username);
+    if (!profile) return;
+    const avatarWrap = document.getElementById('view-profile-avatar');
+    const nameEl = document.getElementById('view-profile-username');
+    const roleEl = document.getElementById('view-profile-role');
+    const bioEl = document.getElementById('view-profile-bio');
+    if (avatarWrap) {
+        avatarWrap.innerHTML = '';
+        avatarWrap.appendChild(createAvatarElement(profile.username, profile.avatarUrl, 'lg'));
+    }
+    if (nameEl) nameEl.textContent = profile.username;
+    if (roleEl) {
+        if (profile.isGlobalAdmin) {
+            roleEl.textContent = 'Global Admin';
+            roleEl.style.display = 'inline-block';
+        } else if (profile.role === 'OWNER') {
+            roleEl.textContent = 'Owner';
+            roleEl.style.display = 'inline-block';
+        } else {
+            roleEl.style.display = 'none';
+        }
+    }
+    if (bioEl) {
+        bioEl.textContent = profile.bio && profile.bio.trim() ? profile.bio : 'No bio set yet.';
+    }
+    document.getElementById('view-profile-modal').style.display = 'flex';
+}
+
+function renderEditProfilePreview() {
+    const wrap = document.getElementById('edit-profile-avatar-preview');
+    if (!wrap || !appState.user) return;
+    wrap.innerHTML = '';
+    wrap.appendChild(createAvatarElement(appState.user.username, appState.pendingProfileAvatarUrl, 'lg'));
+}
+
+function openEditProfileModal() {
+    if (!appState.user) return;
+    appState.pendingProfileAvatarUrl = appState.user.avatarUrl || null;
+    renderEditProfilePreview();
+    const bioInput = document.getElementById('profile-bio-input');
+    const countEl = document.getElementById('profile-bio-count');
+    if (bioInput) {
+        bioInput.value = appState.user.bio || '';
+        if (countEl) countEl.textContent = `${bioInput.value.length}/300`;
+    }
+    document.getElementById('edit-profile-modal').style.display = 'flex';
 }
 
 function openMobileDrawer() {
@@ -570,8 +700,18 @@ function renderSidebar() {
         const label = document.createElement('span');
         label.className = 'channel-label';
         label.textContent = `# ${ch.name}`;
+        const unread = appState.unreadCounts ? (appState.unreadCounts[String(ch.id)] || 0) : 0;
+        if (unread > 0 && appState.activeChannelId !== ch.id) {
+            const badge = document.createElement('span');
+            badge.className = 'channel-unread-badge';
+            badge.textContent = unread > 99 ? '99+' : String(unread);
+            label.appendChild(badge);
+        }
         label.addEventListener('click', () => {
             appState.activeChannelId = ch.id;
+            if (appState.unreadCounts) appState.unreadCounts[String(ch.id)] = 0;
+            clearReplyTarget();
+            appState.editingMessageId = null;
             renderSidebar();
             updateChannelHeader();
             closeMobileDrawer();
@@ -663,9 +803,14 @@ function renderMembers() {
     listToRender.forEach(m => {
         const li = document.createElement('li');
         const isOnline = onlineSet.has(m.username);
+        li.style.cursor = 'pointer';
+        li.addEventListener('click', () => openViewProfile(m.username));
+
         const dot = document.createElement('span');
         dot.className = isOnline ? 'status-dot online' : 'status-dot offline';
         li.appendChild(dot);
+
+        li.appendChild(createAvatarElement(m.username, m.avatarUrl, 'sm'));
 
         const nameSpan = document.createElement('span');
         nameSpan.textContent = m.username;
@@ -706,19 +851,239 @@ function renderMembers() {
     });
 }
 
+const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀'];
+
 function updateChannelHeader() {
     const ch = appState.channels.find(c => c.id === appState.activeChannelId);
     document.getElementById('current-channel-name').textContent = ch ? ch.name : 'general';
     if (appState.user) {
         document.getElementById('current-user-label').textContent =
             appState.user.isGlobalAdmin ? `${appState.user.username} (Admin)` : appState.user.username;
+        const avatarWrap = document.getElementById('current-user-avatar-wrap');
+        if (avatarWrap) {
+            avatarWrap.innerHTML = '';
+            avatarWrap.appendChild(createAvatarElement(appState.user.username, appState.user.avatarUrl, 'sm'));
+        }
     }
+    updatePinnedBadge();
 }
 
-function appendChatMessage(msg) {
-    const chatHistory = document.getElementById('chat-history');
+function summarizeSnippet(text) {
+    if (!text) return '';
+    const trimmed = String(text).trim();
+    if (/^data:image\//i.test(trimmed) || /\/api\/uploads\/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|gif|webp|avif)$/i.test(trimmed)) {
+        return '[Image]';
+    }
+    return trimmed.length > 90 ? `${trimmed.slice(0, 87)}...` : trimmed;
+}
+
+function setReplyTarget(msg) {
+    if (!msg) return;
+    appState.replyTarget = {
+        id: msg.id,
+        username: msg.username,
+        snippet: summarizeSnippet(msg.message),
+        mention: true
+    };
+    renderReplyPreviewBar();
+    document.getElementById('chat-input')?.focus();
+}
+
+function clearReplyTarget() {
+    appState.replyTarget = null;
+    renderReplyPreviewBar();
+}
+
+function renderReplyPreviewBar() {
+    const bar = document.getElementById('reply-preview-bar');
+    if (!bar) return;
+    if (!appState.replyTarget) {
+        bar.style.display = 'none';
+        return;
+    }
+    document.getElementById('reply-target-username').textContent = appState.replyTarget.username;
+    document.getElementById('reply-target-snippet').textContent = appState.replyTarget.snippet;
+    const toggleBtn = document.getElementById('reply-mention-toggle');
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('active', appState.replyTarget.mention);
+        toggleBtn.textContent = appState.replyTarget.mention ? '@Mention: ON' : '@Mention: OFF';
+    }
+    bar.style.display = 'flex';
+}
+
+function scrollToMessage(messageId) {
+    const el = document.getElementById(`msg-${messageId}`);
+    if (!el) {
+        showToast('Referenced message is not in current view');
+        return;
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('msg-highlight');
+    setTimeout(() => el.classList.remove('msg-highlight'), 1800);
+}
+
+function updatePinnedBadge() {
+    const badge = document.getElementById('pinned-count-badge');
+    if (!badge) return;
+    const count = (appState.pinnedMessages || []).length;
+    badge.textContent = String(count);
+    badge.style.display = count > 0 ? 'inline-block' : 'none';
+}
+
+function renderPinnedMessages() {
+    updatePinnedBadge();
+    const listEl = document.getElementById('pinned-messages-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const pins = appState.pinnedMessages || [];
+    if (pins.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.fontSize = '0.84rem';
+        empty.style.color = '#666';
+        empty.textContent = 'No pinned messages in this channel.';
+        listEl.appendChild(empty);
+        return;
+    }
+    const canManage = Boolean((appState.user && appState.user.isGlobalAdmin) || (appState.activeServer && appState.activeServer.canManage));
+    pins.forEach(p => {
+        const item = document.createElement('div');
+        item.className = 'pinned-item';
+        const hdr = document.createElement('div');
+        hdr.className = 'pinned-item-header';
+        hdr.innerHTML = `<strong>${escapeHtml(p.username)}</strong><span>${p.pinnedBy ? `Pinned by ${escapeHtml(p.pinnedBy)}` : ''}</span>`;
+        item.appendChild(hdr);
+
+        const body = document.createElement('div');
+        body.textContent = summarizeSnippet(p.message);
+        item.appendChild(body);
+
+        const acts = document.createElement('div');
+        acts.className = 'pinned-item-actions';
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'mini-btn';
+        jumpBtn.textContent = 'Jump';
+        jumpBtn.addEventListener('click', () => {
+            document.getElementById('pinned-messages-popover').style.display = 'none';
+            scrollToMessage(p.id);
+        });
+        acts.appendChild(jumpBtn);
+
+        if (canManage) {
+            const unpinBtn = document.createElement('button');
+            unpinBtn.type = 'button';
+            unpinBtn.className = 'mini-btn';
+            unpinBtn.textContent = 'Unpin';
+            unpinBtn.addEventListener('click', () => {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({ type: 'pin-message', messageId: p.id, pinned: false }));
+                }
+            });
+            acts.appendChild(unpinBtn);
+        }
+        item.appendChild(acts);
+        listEl.appendChild(item);
+    });
+}
+
+function renderTypingIndicator() {
+    const el = document.getElementById('typing-indicator');
+    if (!el) return;
+    const chMap = (appState.typingUsers && appState.activeChannelId) ? (appState.typingUsers[appState.activeChannelId] || {}) : {};
+    const names = Object.keys(chMap);
+    if (names.length === 0) {
+        el.style.display = 'none';
+        el.textContent = '';
+        return;
+    }
+    if (names.length === 1) {
+        el.textContent = `${names[0]} is typing...`;
+    } else if (names.length === 2) {
+        el.textContent = `${names[0]} and ${names[1]} are typing...`;
+    } else {
+        el.textContent = `${names.slice(0, 2).join(', ')} and ${names.length - 2} more are typing...`;
+    }
+    el.style.display = 'block';
+}
+
+function sendMarkReadIfVisible() {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!appState.activeChannelId || !appState.messages || appState.messages.length === 0) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const lastMsg = appState.messages[appState.messages.length - 1];
+    if (!lastMsg || !lastMsg.id) return;
+    socket.send(JSON.stringify({
+        type: 'mark-read',
+        channelId: appState.activeChannelId,
+        lastReadMessageId: lastMsg.id
+    }));
+}
+
+function renderChannelReadReceipts() {
+    document.querySelectorAll('.chat-read-receipts').forEach(el => {
+        el.innerHTML = '';
+    });
+    if (!appState.activeChannelId) return;
+    const map = appState.readReceipts[appState.activeChannelId] || {};
+    const selfId = appState.user ? appState.user.id : -1;
+
+    const byMsg = {};
+    Object.values(map).forEach(r => {
+        if (!r || r.userId === selfId) return;
+        if (!byMsg[r.lastReadMessageId]) byMsg[r.lastReadMessageId] = [];
+        byMsg[r.lastReadMessageId].push(r);
+    });
+
+    Object.entries(byMsg).forEach(([msgId, list]) => {
+        const msgEl = document.getElementById(`msg-${msgId}`);
+        if (!msgEl) return;
+        const container = msgEl.querySelector('.chat-read-receipts');
+        if (!container) return;
+        list.forEach(r => {
+            const chip = document.createElement('span');
+            chip.className = 'read-receipt-chip';
+            const seenTime = r.readAt
+                ? new Date(r.readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '';
+            chip.title = seenTime ? `Seen by ${r.username} at ${seenTime}` : `Seen by ${r.username}`;
+            chip.appendChild(createAvatarElement(r.username, r.avatarUrl, 'xs'));
+            container.appendChild(chip);
+        });
+    });
+}
+
+function createMessageElement(msg) {
     const msgDiv = document.createElement('div');
     msgDiv.className = 'chat-message';
+    if (msg.id) {
+        msgDiv.id = `msg-${msg.id}`;
+        msgDiv.dataset.messageId = String(msg.id);
+    }
+
+    const avatarEl = createAvatarElement(msg.username, msg.avatarUrl, '', () => openViewProfile(msg.username));
+    msgDiv.appendChild(avatarEl);
+
+    const mainCol = document.createElement('div');
+    mainCol.className = 'chat-msg-main';
+
+    if (msg.replyTo) {
+        const quote = document.createElement('div');
+        if (msg.replyTo.deleted) {
+            quote.className = 'chat-msg-reply-quote deleted';
+            quote.textContent = 'Original message was deleted';
+        } else {
+            quote.className = 'chat-msg-reply-quote';
+            const who = document.createElement('strong');
+            who.textContent = `@${msg.replyTo.username}`;
+            const snippet = document.createElement('span');
+            snippet.className = 'reply-quote-text';
+            snippet.textContent = summarizeSnippet(msg.replyTo.content);
+            quote.appendChild(who);
+            quote.appendChild(snippet);
+            quote.addEventListener('click', () => scrollToMessage(msg.replyTo.id));
+        }
+        mainCol.appendChild(quote);
+    }
 
     const timeStr = msg.timestamp
         ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -727,7 +1092,9 @@ function appendChatMessage(msg) {
     const header = document.createElement('div');
     header.className = 'chat-msg-header';
     const author = document.createElement('strong');
+    author.className = 'chat-msg-author';
     author.textContent = msg.username;
+    author.addEventListener('click', () => openViewProfile(msg.username));
     header.appendChild(author);
 
     if (timeStr) {
@@ -736,30 +1103,266 @@ function appendChatMessage(msg) {
         ts.textContent = timeStr;
         header.appendChild(ts);
     }
-    msgDiv.appendChild(header);
+
+    if (msg.isPinned) {
+        const pinBadge = document.createElement('span');
+        pinBadge.className = 'chat-msg-pin-badge';
+        pinBadge.textContent = 'Pinned';
+        header.appendChild(pinBadge);
+    }
+
+    let originalBox = null;
+    if (msg.editedAt) {
+        const editedTag = document.createElement('span');
+        editedTag.className = 'chat-msg-edited-tag';
+        editedTag.textContent = '(edited)';
+        header.appendChild(editedTag);
+
+        if (msg.originalContent) {
+            const seeOrigBtn = document.createElement('button');
+            seeOrigBtn.type = 'button';
+            seeOrigBtn.className = 'see-original-btn';
+            seeOrigBtn.textContent = 'See Original';
+            seeOrigBtn.addEventListener('click', () => {
+                if (!originalBox) return;
+                const showing = originalBox.style.display !== 'none';
+                originalBox.style.display = showing ? 'none' : 'block';
+                seeOrigBtn.textContent = showing ? 'See Original' : 'Hide Original';
+            });
+            header.appendChild(seeOrigBtn);
+        }
+    }
+    mainCol.appendChild(header);
 
     const text = msg.message || '';
     const currentUsername = appState.user ? appState.user.username : '';
-    if (window.EpigaeaImages) {
-        window.EpigaeaImages.renderMessageContent(text, msgDiv, getApiBase(), currentUsername);
+
+    if (appState.editingMessageId === msg.id) {
+        const editBox = document.createElement('div');
+        editBox.className = 'chat-msg-edit-box';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'chat-msg-edit-input';
+        input.value = text;
+
+        const saveEdit = () => {
+            const nextVal = input.value.trim();
+            if (!nextVal || !socket || socket.readyState !== WebSocket.OPEN) return;
+            appState.editingMessageId = null;
+            socket.send(JSON.stringify({ type: 'edit-message', messageId: msg.id, message: nextVal }));
+        };
+        const cancelEdit = () => {
+            appState.editingMessageId = null;
+            replaceMessageElement(msg);
+        };
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') saveEdit();
+            if (e.key === 'Escape') cancelEdit();
+        });
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.textContent = 'Save';
+        saveBtn.addEventListener('click', saveEdit);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn-secondary';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', cancelEdit);
+
+        editBox.appendChild(input);
+        editBox.appendChild(saveBtn);
+        editBox.appendChild(cancelBtn);
+        mainCol.appendChild(editBox);
+        setTimeout(() => input.focus(), 0);
+    } else if (window.EpigaeaImages) {
+        window.EpigaeaImages.renderMessageContent(text, mainCol, getApiBase(), currentUsername);
     } else {
         const body = document.createElement('div');
         body.className = 'chat-msg-body';
         body.textContent = text;
-        msgDiv.appendChild(body);
+        mainCol.appendChild(body);
     }
 
+    if (msg.editedAt && msg.originalContent) {
+        originalBox = document.createElement('div');
+        originalBox.className = 'chat-msg-original';
+        originalBox.style.display = 'none';
+        const lbl = document.createElement('div');
+        lbl.className = 'chat-msg-original-label';
+        lbl.textContent = 'Original message:';
+        const contentDiv = document.createElement('div');
+        contentDiv.textContent = msg.originalContent;
+        originalBox.appendChild(lbl);
+        originalBox.appendChild(contentDiv);
+        mainCol.appendChild(originalBox);
+    }
+
+    const reactionsDiv = document.createElement('div');
+    reactionsDiv.className = 'chat-msg-reactions';
+    renderReactionsInto(reactionsDiv, msg);
+    mainCol.appendChild(reactionsDiv);
+
+    const receiptsDiv = document.createElement('div');
+    receiptsDiv.className = 'chat-read-receipts';
+    mainCol.appendChild(receiptsDiv);
+
+    msgDiv.appendChild(mainCol);
+
+    // Hover action toolbar
+    const isAuthor = appState.user && msg.userId === appState.user.id;
+    const canManage = Boolean((appState.user && appState.user.isGlobalAdmin) || (appState.activeServer && appState.activeServer.canManage));
+
+    const actions = document.createElement('div');
+    actions.className = 'chat-msg-actions';
+
+    const replyBtn = document.createElement('button');
+    replyBtn.type = 'button';
+    replyBtn.className = 'msg-action-btn';
+    replyBtn.textContent = 'Reply';
+    replyBtn.addEventListener('click', () => setReplyTarget(msg));
+    actions.appendChild(replyBtn);
+
+    const reactBtn = document.createElement('button');
+    reactBtn.type = 'button';
+    reactBtn.className = 'msg-action-btn';
+    reactBtn.textContent = 'React';
+    reactBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.emoji-picker-popover').forEach(p => p.remove());
+        const picker = document.createElement('div');
+        picker.className = 'emoji-picker-popover';
+        QUICK_EMOJIS.forEach(em => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'emoji-choice-btn';
+            b.textContent = em;
+            b.addEventListener('click', () => {
+                picker.remove();
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({ type: 'toggle-reaction', messageId: msg.id, emoji: em }));
+                }
+            });
+            picker.appendChild(b);
+        });
+        msgDiv.appendChild(picker);
+    });
+    actions.appendChild(reactBtn);
+
+    if (isAuthor) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'msg-action-btn';
+        editBtn.textContent = 'Edit';
+        editBtn.addEventListener('click', () => {
+            appState.editingMessageId = msg.id;
+            replaceMessageElement(msg);
+        });
+        actions.appendChild(editBtn);
+    }
+
+    if (canManage) {
+        const pinBtn = document.createElement('button');
+        pinBtn.type = 'button';
+        pinBtn.className = 'msg-action-btn';
+        pinBtn.textContent = msg.isPinned ? 'Unpin' : 'Pin';
+        pinBtn.addEventListener('click', () => {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: 'pin-message', messageId: msg.id, pinned: !msg.isPinned }));
+            }
+        });
+        actions.appendChild(pinBtn);
+    }
+
+    if (isAuthor || canManage) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'msg-action-btn danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+            if (confirm('Delete this message?')) {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({ type: 'delete-message', messageId: msg.id }));
+                }
+            }
+        });
+        actions.appendChild(delBtn);
+    }
+
+    msgDiv.appendChild(actions);
+    return msgDiv;
+}
+
+function renderReactionsInto(container, msg) {
+    container.innerHTML = '';
+    const reactions = msg.reactions || [];
+    const currentUsername = appState.user ? appState.user.username.toLowerCase() : '';
+    reactions.forEach(r => {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        const reacted = Array.isArray(r.users) && r.users.some(u => u.toLowerCase() === currentUsername);
+        pill.className = 'reaction-pill' + (reacted ? ' active' : '');
+        pill.title = Array.isArray(r.users) ? r.users.join(', ') : '';
+        pill.textContent = `${r.emoji} ${r.count}`;
+        pill.addEventListener('click', () => {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: 'toggle-reaction', messageId: msg.id, emoji: r.emoji }));
+            }
+        });
+        container.appendChild(pill);
+    });
+}
+
+function replaceMessageElement(msg) {
+    const existing = document.getElementById(`msg-${msg.id}`);
+    if (!existing) return;
+    const next = createMessageElement(msg);
+    existing.replaceWith(next);
+    renderChannelReadReceipts();
+}
+
+function appendChatMessage(msg) {
+    const chatHistory = document.getElementById('chat-history');
+    if (msg && msg.id) {
+        appState.messages.push(msg);
+        appState.messagesById[msg.id] = msg;
+    }
+    const msgDiv = createMessageElement(msg);
     chatHistory.appendChild(msgDiv);
     chatHistory.scrollTop = chatHistory.scrollHeight;
+    renderChannelReadReceipts();
 }
 
 function renderChatHistory(messages) {
     const chatHistory = document.getElementById('chat-history');
     chatHistory.innerHTML = '';
-    (messages || []).forEach(appendChatMessage);
+    appState.messages = [];
+    appState.messagesById = {};
+    (messages || []).forEach(m => {
+        appState.messages.push(m);
+        if (m.id) appState.messagesById[m.id] = m;
+        chatHistory.appendChild(createMessageElement(m));
+    });
+    chatHistory.scrollTop = chatHistory.scrollHeight;
+    renderChannelReadReceipts();
+    sendMarkReadIfVisible();
 }
 
 // --- WebSocket & UI Event Wiring ---
+
+let typingStopTimer = null;
+let lastTypingSentAt = 0;
+
+function sendTypingState(isTyping) {
+    if (!socket || socket.readyState !== WebSocket.OPEN || !appState.activeChannelId) return;
+    socket.send(JSON.stringify({
+        type: 'typing',
+        channelId: appState.activeChannelId,
+        isTyping: Boolean(isTyping)
+    }));
+}
 
 async function sendChatMessage() {
     const chatInput = document.getElementById('chat-input');
@@ -770,13 +1373,19 @@ async function sendChatMessage() {
         showToast('Select a text channel first', true);
         return;
     }
+
+    const replyToId = appState.replyTarget ? appState.replyTarget.id : null;
+    const replyMention = appState.replyTarget ? Boolean(appState.replyTarget.mention) : false;
+
     if (staged) {
         try {
             const messageContent = await window.EpigaeaImages.uploadStagedImage(getApiBase(), appState.token);
             socket.send(JSON.stringify({
                 type: 'chat',
                 channelId: appState.activeChannelId,
-                message: messageContent
+                message: messageContent,
+                replyToId,
+                replyMention
             }));
             window.EpigaeaImages.clearStagedImage();
         } catch (err) {
@@ -788,10 +1397,15 @@ async function sendChatMessage() {
         socket.send(JSON.stringify({
             type: 'chat',
             channelId: appState.activeChannelId,
-            message: text
+            message: text,
+            replyToId,
+            replyMention
         }));
         chatInput.value = '';
     }
+    clearReplyTarget();
+    clearTimeout(typingStopTimer);
+    sendTypingState(false);
 }
 
 function establishWebSocket(token) {
@@ -814,8 +1428,17 @@ function establishWebSocket(token) {
                 appState.members = data.members || [];
                 appState.onlineUsers = data.onlineUsers || [];
                 appState.voiceChannels = data.voiceChannels || {};
+                appState.unreadCounts = data.unreadCounts || {};
+                appState.pinnedMessages = data.pinnedMessages || [];
+                if (appState.activeChannelId) {
+                    appState.readReceipts[appState.activeChannelId] = {};
+                    (data.readReceipts || []).forEach(r => {
+                        appState.readReceipts[appState.activeChannelId][r.userId] = r;
+                    });
+                }
                 renderServerRail();
                 renderSidebar();
+                renderPinnedMessages();
                 renderChatHistory(data.messages || []);
             } else if (data.type === 'server-state') {
                 if (data.servers) {
@@ -827,8 +1450,19 @@ function establishWebSocket(token) {
                 appState.members = data.members || [];
                 appState.onlineUsers = data.onlineUsers || [];
                 appState.voiceChannels = data.voiceChannels || {};
+                appState.unreadCounts = data.unreadCounts || {};
+                appState.pinnedMessages = data.pinnedMessages || [];
+                clearReplyTarget();
+                appState.editingMessageId = null;
+                if (appState.activeChannelId) {
+                    appState.readReceipts[appState.activeChannelId] = {};
+                    (data.readReceipts || []).forEach(r => {
+                        appState.readReceipts[appState.activeChannelId][r.userId] = r;
+                    });
+                }
                 renderServerRail();
                 renderSidebar();
+                renderPinnedMessages();
                 renderChatHistory(data.messages || []);
             } else if (data.type === 'server-updated') {
                 if (appState.activeServer && data.server && appState.activeServer.id === data.server.id) {
@@ -845,12 +1479,25 @@ function establishWebSocket(token) {
             } else if (data.type === 'channel-history') {
                 if (appState.activeServer && data.serverId === appState.activeServer.id) {
                     appState.activeChannelId = data.channelId;
+                    if (appState.unreadCounts) appState.unreadCounts[String(data.channelId)] = 0;
+                    appState.pinnedMessages = data.pinnedMessages || [];
+                    appState.readReceipts[data.channelId] = {};
+                    (data.readReceipts || []).forEach(r => {
+                        appState.readReceipts[data.channelId][r.userId] = r;
+                    });
                     renderSidebar();
+                    renderPinnedMessages();
+                    renderTypingIndicator();
                     renderChatHistory(data.messages || []);
                 }
             } else if (data.type === 'chat') {
                 if (appState.activeChannelId === data.channelId) {
                     appendChatMessage(data);
+                    sendMarkReadIfVisible();
+                } else if (!appState.user || data.userId !== appState.user.id) {
+                    const key = String(data.channelId);
+                    appState.unreadCounts[key] = (appState.unreadCounts[key] || 0) + 1;
+                    renderSidebar();
                 }
                 if (window.EpigaeaNotify) {
                     const ch = appState.channels.find(c => c.id === data.channelId);
@@ -858,9 +1505,116 @@ function establishWebSocket(token) {
                         username: data.username,
                         message: data.message,
                         channelName: ch ? ch.name : 'general',
-                        currentUsername: appState.user ? appState.user.username : ''
+                        currentUsername: appState.user ? appState.user.username : '',
+                        replyToUsername: data.replyTo ? data.replyTo.username : null,
+                        replyMention: Boolean(data.replyMention)
                     });
                 }
+            } else if (data.type === 'message-edited') {
+                if (appState.activeChannelId === data.channelId && data.message) {
+                    const idx = appState.messages.findIndex(m => m.id === data.message.id);
+                    if (idx !== -1) appState.messages[idx] = data.message;
+                    appState.messagesById[data.message.id] = data.message;
+                    replaceMessageElement(data.message);
+                    const pIdx = appState.pinnedMessages.findIndex(p => p.id === data.message.id);
+                    if (pIdx !== -1) {
+                        appState.pinnedMessages[pIdx] = data.message;
+                        renderPinnedMessages();
+                    }
+                }
+            } else if (data.type === 'message-deleted') {
+                if (appState.activeChannelId === data.channelId) {
+                    appState.messages = appState.messages.filter(m => m.id !== data.messageId);
+                    delete appState.messagesById[data.messageId];
+                    document.getElementById(`msg-${data.messageId}`)?.remove();
+                    appState.messages.forEach(m => {
+                        if (m.replyTo && m.replyTo.id === data.messageId) {
+                            m.replyTo = { deleted: true };
+                            replaceMessageElement(m);
+                        }
+                    });
+                    const prevLen = appState.pinnedMessages.length;
+                    appState.pinnedMessages = appState.pinnedMessages.filter(p => p.id !== data.messageId);
+                    if (appState.pinnedMessages.length !== prevLen) {
+                        renderPinnedMessages();
+                    }
+                    renderChannelReadReceipts();
+                }
+            } else if (data.type === 'read-receipt') {
+                if (!appState.readReceipts[data.channelId]) appState.readReceipts[data.channelId] = {};
+                appState.readReceipts[data.channelId][data.userId] = data;
+                if (appState.activeChannelId === data.channelId) {
+                    renderChannelReadReceipts();
+                }
+            } else if (data.type === 'typing') {
+                if (!appState.typingUsers[data.channelId]) appState.typingUsers[data.channelId] = {};
+                const chMap = appState.typingUsers[data.channelId];
+                if (chMap[data.username]) {
+                    clearTimeout(chMap[data.username]);
+                    delete chMap[data.username];
+                }
+                if (data.isTyping) {
+                    chMap[data.username] = setTimeout(() => {
+                        delete chMap[data.username];
+                        if (appState.activeChannelId === data.channelId) renderTypingIndicator();
+                    }, 4000);
+                }
+                if (appState.activeChannelId === data.channelId) {
+                    renderTypingIndicator();
+                }
+            } else if (data.type === 'reaction-updated') {
+                if (appState.activeChannelId === data.channelId) {
+                    const msg = appState.messagesById[data.messageId];
+                    if (msg) {
+                        msg.reactions = data.reactions || [];
+                        const msgEl = document.getElementById(`msg-${data.messageId}`);
+                        const rxContainer = msgEl ? msgEl.querySelector('.chat-msg-reactions') : null;
+                        if (rxContainer) renderReactionsInto(rxContainer, msg);
+                    }
+                }
+            } else if (data.type === 'message-pinned') {
+                if (appState.activeChannelId === data.channelId && data.message) {
+                    const msg = appState.messagesById[data.messageId];
+                    if (msg) {
+                        msg.isPinned = data.isPinned;
+                        msg.pinnedBy = data.pinnedBy || null;
+                        msg.pinnedAt = data.pinnedAt || null;
+                        replaceMessageElement(msg);
+                    }
+                    if (data.isPinned) {
+                        if (!appState.pinnedMessages.some(p => p.id === data.messageId)) {
+                            appState.pinnedMessages.unshift(data.message);
+                        }
+                    } else {
+                        appState.pinnedMessages = appState.pinnedMessages.filter(p => p.id !== data.messageId);
+                    }
+                    renderPinnedMessages();
+                }
+            } else if (data.type === 'profile-updated') {
+                if (appState.user && appState.user.id === data.userId) {
+                    appState.user.avatarUrl = data.avatarUrl || null;
+                    appState.user.bio = data.bio || '';
+                    updateChannelHeader();
+                }
+                (appState.members || []).forEach(m => {
+                    if (m.userId === data.userId) {
+                        m.avatarUrl = data.avatarUrl || null;
+                        m.bio = data.bio || '';
+                    }
+                });
+                appState.messages.forEach(m => {
+                    if (m.userId === data.userId) {
+                        m.avatarUrl = data.avatarUrl || null;
+                        replaceMessageElement(m);
+                    }
+                });
+                Object.values(appState.readReceipts).forEach(chMap => {
+                    if (chMap[data.userId]) {
+                        chMap[data.userId].avatarUrl = data.avatarUrl || null;
+                    }
+                });
+                renderMembers();
+                renderChannelReadReceipts();
             } else if (data.type === 'vc-invite') {
                 if (window.EpigaeaNotify) {
                     window.EpigaeaNotify.showVcInvite(data);
@@ -934,6 +1688,139 @@ document.getElementById('chat-input').addEventListener('keypress', function (e) 
     if (e.key === 'Enter') {
         sendChatMessage();
     }
+});
+
+document.getElementById('chat-input').addEventListener('input', function () {
+    const val = this.value.trim();
+    if (!val) {
+        clearTimeout(typingStopTimer);
+        sendTypingState(false);
+        return;
+    }
+    const now = Date.now();
+    if (now - lastTypingSentAt > 1800) {
+        lastTypingSentAt = now;
+        sendTypingState(true);
+    }
+    clearTimeout(typingStopTimer);
+    typingStopTimer = setTimeout(() => {
+        sendTypingState(false);
+    }, 2500);
+});
+
+window.addEventListener('focus', () => {
+    sendMarkReadIfVisible();
+});
+
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.emoji-picker-popover') && !e.target.closest('.msg-action-btn')) {
+        document.querySelectorAll('.emoji-picker-popover').forEach(p => p.remove());
+    }
+});
+
+document.getElementById('reply-mention-toggle')?.addEventListener('click', () => {
+    if (!appState.replyTarget) return;
+    appState.replyTarget.mention = !appState.replyTarget.mention;
+    renderReplyPreviewBar();
+});
+
+document.getElementById('cancel-reply-btn')?.addEventListener('click', clearReplyTarget);
+
+document.getElementById('pinned-msgs-btn')?.addEventListener('click', () => {
+    const pop = document.getElementById('pinned-messages-popover');
+    if (!pop) return;
+    const isHidden = pop.style.display === 'none' || !pop.style.display;
+    if (isHidden) renderPinnedMessages();
+    pop.style.display = isHidden ? 'flex' : 'none';
+});
+
+document.getElementById('close-pinned-popover-btn')?.addEventListener('click', () => {
+    const pop = document.getElementById('pinned-messages-popover');
+    if (pop) pop.style.display = 'none';
+});
+
+document.getElementById('open-profile-btn')?.addEventListener('click', openEditProfileModal);
+
+document.getElementById('profile-bio-input')?.addEventListener('input', function () {
+    const countEl = document.getElementById('profile-bio-count');
+    if (countEl) countEl.textContent = `${this.value.length}/300`;
+});
+
+document.getElementById('upload-avatar-btn')?.addEventListener('click', () => {
+    document.getElementById('profile-avatar-input')?.click();
+});
+
+document.getElementById('remove-avatar-btn')?.addEventListener('click', () => {
+    appState.pendingProfileAvatarUrl = null;
+    renderEditProfilePreview();
+});
+
+document.getElementById('profile-avatar-input')?.addEventListener('change', async function () {
+    const file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    try {
+        const dataUrl = await new Promise((resolve, reject) => {
+            const objUrl = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const size = 256;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = size;
+                    canvas.height = size;
+                    const ctx = canvas.getContext('2d');
+                    const minDim = Math.min(img.width, img.height);
+                    const sx = (img.width - minDim) / 2;
+                    const sy = (img.height - minDim) / 2;
+                    ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+                    const webp = canvas.toDataURL('image/webp', 0.85);
+                    resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.85));
+                } catch (err) {
+                    reject(err);
+                } finally {
+                    URL.revokeObjectURL(objUrl);
+                }
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(objUrl);
+                reject(new Error('Could not decode avatar image'));
+            };
+            img.src = objUrl;
+        });
+
+        const base = (getApiBase() || '').replace(/\/+$/, '');
+        const resp = await fetch(`${base}/api/upload`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${appState.token || ''}`
+            },
+            body: JSON.stringify({ dataUrl })
+        });
+        const uploaded = await resp.json().catch(() => ({}));
+        if (resp.ok && uploaded.success && uploaded.url) {
+            appState.pendingProfileAvatarUrl = uploaded.url;
+        } else {
+            appState.pendingProfileAvatarUrl = dataUrl;
+        }
+        renderEditProfilePreview();
+    } catch (err) {
+        showToast(err.message || 'Failed to load avatar', true);
+    }
+});
+
+document.getElementById('edit-profile-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const bio = document.getElementById('profile-bio-input')?.value || '';
+    socket.send(JSON.stringify({
+        type: 'update-profile',
+        avatarUrl: appState.pendingProfileAvatarUrl,
+        bio
+    }));
+    closeModals();
+    showToast('Profile updated');
 });
 
 document.getElementById('send-btn').addEventListener('click', sendChatMessage);

@@ -169,18 +169,25 @@ window.EpigaeaNotify = (function () {
         return trimmed.length > 140 ? `${trimmed.slice(0, 137)}...` : trimmed;
     }
 
-    function notifyIncomingMessage({ username, message, channelName, currentUsername }) {
+    function notifyIncomingMessage({ username, message, channelName, currentUsername, replyToUsername, replyMention }) {
         if (!username || (currentUsername && username.toLowerCase() === currentUsername.toLowerCase())) {
             return { mentioned: false };
         }
 
-        const mentioned = isUserMentioned(message, currentUsername);
+        const isReplyMention = Boolean(replyMention)
+            && Boolean(replyToUsername)
+            && Boolean(currentUsername)
+            && replyToUsername.toLowerCase() === currentUsername.toLowerCase();
+        const mentioned = isUserMentioned(message, currentUsername) || isReplyMention;
         const isHidden = typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
 
         if (mentioned) {
             playUrgentPing();
+            const title = isReplyMention && !isUserMentioned(message, currentUsername)
+                ? `${username} replied to you in #${channelName || 'general'}`
+                : `${username} mentioned you in #${channelName || 'general'}`;
             showDesktopNotification(
-                `${username} mentioned you in #${channelName || 'general'}`,
+                title,
                 summarizeMessage(message),
                 { tag: `mention-${channelName || 'chat'}`, urgent: true }
             );
