@@ -2145,6 +2145,21 @@ body.theme-dark .channel-list li:hover {
     background: rgba(255, 255, 255, 0.1);
 }
 
+body.theme-dark .voice-participant {
+    color: #cbd5e1;
+}
+
+body.theme-dark .voice-participant.speaking {
+    background: rgba(56, 189, 248, 0.22);
+    color: #f8fafc;
+}
+
+body.theme-dark .voice-status-bar {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.35);
+    color: #e0f2fe;
+}
+
 body.theme-dark .chat-header {
     background: rgba(15, 23, 42, 0.35);
     border-bottom-color: rgba(255, 255, 255, 0.1);
