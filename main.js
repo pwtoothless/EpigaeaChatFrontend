@@ -59,6 +59,8 @@ function closeModals() {
     if (editProf) editProf.style.display = 'none';
     const viewProf = document.getElementById('view-profile-modal');
     if (viewProf) viewProf.style.display = 'none';
+    const appSettings = document.getElementById('app-settings-modal');
+    if (appSettings) appSettings.style.display = 'none';
 }
 
 function resolveAssetUrl(url) {
@@ -2092,4 +2094,137 @@ if (window.EpigaeaNotify) {
     input.addEventListener('blur', () => {
         setTimeout(hidePopup, 150);
     });
+})();
+
+// Appearance & Theme Settings
+(function initThemeSettings() {
+    const STORAGE_KEY = 'epigaea_theme_settings';
+    const DEFAULT_THEME = {
+        surface: 'light',
+        colors: ['#ffffff', '#007bff', '#4490f8'],
+        angle: 135,
+        preset: 'epigaea'
+    };
+
+    const THEME_PRESETS = {
+        epigaea: { surface: 'light', colors: ['#ffffff', '#007bff', '#4490f8'], angle: 135 },
+        sunset: { surface: 'light', colors: ['#ff9a9e', '#fecfef', '#f6d365'], angle: 135 },
+        mint: { surface: 'light', colors: ['#e0f7fa', '#26c6da', '#00897b'], angle: 135 },
+        midnight: { surface: 'dark', colors: ['#0f172a', '#1e3a8a', '#312e81'], angle: 135 },
+        aurora: { surface: 'dark', colors: ['#0f2027', '#203a43', '#2c5364'], angle: 135 }
+    };
+
+    function loadTheme() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return { ...DEFAULT_THEME, colors: [...DEFAULT_THEME.colors] };
+            const parsed = JSON.parse(raw);
+            return {
+                surface: parsed.surface === 'dark' ? 'dark' : 'light',
+                colors: Array.isArray(parsed.colors) && parsed.colors.length === 3
+                    ? parsed.colors
+                    : [...DEFAULT_THEME.colors],
+                angle: Number.isFinite(Number(parsed.angle)) ? Number(parsed.angle) : 135,
+                preset: parsed.preset || null
+            };
+        } catch {
+            return { ...DEFAULT_THEME, colors: [...DEFAULT_THEME.colors] };
+        }
+    }
+
+    let currentTheme = loadTheme();
+
+    function applyTheme(theme) {
+        const root = document.documentElement;
+        root.style.setProperty('--bg-grad-angle', `${theme.angle}deg`);
+        root.style.setProperty('--bg-grad-1', theme.colors[0]);
+        root.style.setProperty('--bg-grad-2', theme.colors[1]);
+        root.style.setProperty('--bg-grad-3', theme.colors[2]);
+        document.body.classList.toggle('theme-dark', theme.surface === 'dark');
+
+        const c1 = document.getElementById('theme-color-1');
+        const c2 = document.getElementById('theme-color-2');
+        const c3 = document.getElementById('theme-color-3');
+        const angleInput = document.getElementById('theme-grad-angle');
+        const angleVal = document.getElementById('theme-grad-angle-val');
+        if (c1) c1.value = theme.colors[0];
+        if (c2) c2.value = theme.colors[1];
+        if (c3) c3.value = theme.colors[2];
+        if (angleInput) angleInput.value = theme.angle;
+        if (angleVal) angleVal.textContent = `${theme.angle}°`;
+
+        document.querySelectorAll('.theme-mode-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.surface === theme.surface);
+        });
+        document.querySelectorAll('.theme-preset-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.preset === theme.preset);
+        });
+    }
+
+    function saveAndApply(theme) {
+        currentTheme = theme;
+        applyTheme(currentTheme);
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(currentTheme));
+        } catch (_) {}
+    }
+
+    applyTheme(currentTheme);
+
+    const openBtn = document.getElementById('open-settings-btn');
+    const modal = document.getElementById('app-settings-modal');
+    if (openBtn && modal) {
+        openBtn.addEventListener('click', () => {
+            applyTheme(currentTheme);
+            modal.style.display = 'flex';
+        });
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeModals();
+        });
+    }
+
+    document.querySelectorAll('.theme-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            saveAndApply({ ...currentTheme, surface: btn.dataset.surface, preset: null });
+        });
+    });
+
+    document.querySelectorAll('.theme-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const presetKey = btn.dataset.preset;
+            const preset = THEME_PRESETS[presetKey];
+            if (!preset) return;
+            saveAndApply({
+                surface: preset.surface,
+                colors: [...preset.colors],
+                angle: preset.angle,
+                preset: presetKey
+            });
+        });
+    });
+
+    ['theme-color-1', 'theme-color-2', 'theme-color-3'].forEach((id, idx) => {
+        const input = document.getElementById(id);
+        if (!input) return;
+        input.addEventListener('input', (e) => {
+            const nextColors = [...currentTheme.colors];
+            nextColors[idx] = e.target.value;
+            saveAndApply({ ...currentTheme, colors: nextColors, preset: null });
+        });
+    });
+
+    const angleSlider = document.getElementById('theme-grad-angle');
+    if (angleSlider) {
+        angleSlider.addEventListener('input', (e) => {
+            saveAndApply({ ...currentTheme, angle: Number(e.target.value), preset: null });
+        });
+    }
+
+    const resetBtn = document.getElementById('reset-theme-btn');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            saveAndApply({ ...DEFAULT_THEME, colors: [...DEFAULT_THEME.colors] });
+            showToast('Theme reset to default');
+        });
+    }
 })();
