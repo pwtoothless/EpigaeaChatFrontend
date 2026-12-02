@@ -46,6 +46,12 @@
                     <div class="rail-divider"></div>
                     <button type="button" id="open-create-server-btn" class="rail-btn" title="Create a New Server">+</button>
                     <button type="button" id="open-join-server-btn" class="rail-btn rail-btn-join" title="Join Server with Room Code">&#128279;</button>
+                    <button type="button" id="open-settings-btn" class="rail-btn rail-btn-settings" title="App Settings" aria-label="App Settings">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3"></circle>
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                        </svg>
+                    </button>
                 </div>
 
                 <!-- Channels & Members Sidebar -->
@@ -286,6 +292,74 @@
                 </div>
                 <div class="modal-actions">
                     <button type="button" onclick="EpigaeaVoice.closeSettingsModal()">Done</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- App Settings Modal -->
+        <div id="app-settings-modal" class="modal-overlay" style="display: none;">
+            <div class="modal-card app-settings-card">
+                <h3>Appearance &amp; Theme</h3>
+                <div class="settings-section">
+                    <label class="settings-label">Surface Style</label>
+                    <div class="theme-mode-group">
+                        <button type="button" class="theme-mode-btn active" data-surface="light">Light Glass</button>
+                        <button type="button" class="theme-mode-btn" data-surface="dark">Dark Glass</button>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <label class="settings-label">Theme Presets</label>
+                    <div class="theme-presets-grid">
+                        <button type="button" class="theme-preset-btn" data-preset="epigaea" title="Epigaea Blue">
+                            <span class="preset-swatch" style="background: linear-gradient(135deg, #ffffff 0%, #007bff 50%, #4490f8 100%);"></span>
+                            <span>Epigaea</span>
+                        </button>
+                        <button type="button" class="theme-preset-btn" data-preset="sunset" title="Sunset">
+                            <span class="preset-swatch" style="background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 50%, #f6d365 100%);"></span>
+                            <span>Sunset</span>
+                        </button>
+                        <button type="button" class="theme-preset-btn" data-preset="mint" title="Mint Breeze">
+                            <span class="preset-swatch" style="background: linear-gradient(135deg, #e0f7fa 0%, #26c6da 50%, #00897b 100%);"></span>
+                            <span>Mint</span>
+                        </button>
+                        <button type="button" class="theme-preset-btn" data-preset="midnight" title="Midnight">
+                            <span class="preset-swatch" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #312e81 100%);"></span>
+                            <span>Midnight</span>
+                        </button>
+                        <button type="button" class="theme-preset-btn" data-preset="aurora" title="Aurora">
+                            <span class="preset-swatch" style="background: linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%);"></span>
+                            <span>Aurora</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-section">
+                    <label class="settings-label">Custom Gradient</label>
+                    <div id="gradient-preview-bar" class="gradient-preview-bar"></div>
+                    <div class="gradient-pickers-row">
+                        <label class="color-picker-item">
+                            <span>Start</span>
+                            <input type="color" id="theme-color-1" value="#ffffff">
+                        </label>
+                        <label class="color-picker-item">
+                            <span>Middle</span>
+                            <input type="color" id="theme-color-2" value="#007bff">
+                        </label>
+                        <label class="color-picker-item">
+                            <span>End</span>
+                            <input type="color" id="theme-color-3" value="#4490f8">
+                        </label>
+                    </div>
+                    <div class="slider-group" style="margin-top: 10px;">
+                        <div class="slider-header">
+                            <label for="theme-grad-angle">Gradient Angle</label>
+                            <span id="theme-grad-angle-val">135°</span>
+                        </div>
+                        <input type="range" id="theme-grad-angle" min="0" max="360" value="135">
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" id="reset-theme-btn" class="btn-secondary">Reset</button>
+                    <button type="button" onclick="closeModals()">Done</button>
                 </div>
             </div>
         </div>
