@@ -872,6 +872,9 @@ function renderSidebar() {
             waveIcon.innerHTML = '<span></span><span></span><span></span>';
             pRow.appendChild(waveIcon);
 
+            const profile = findMemberProfile(pUser);
+            pRow.appendChild(createAvatarElement(pUser, profile ? profile.avatarUrl : null, 'xs'));
+
             const nameEl = document.createElement('span');
             nameEl.textContent = pUser;
             pRow.appendChild(nameEl);
